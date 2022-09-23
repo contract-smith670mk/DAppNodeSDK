@@ -1,0 +1,79 @@
+name: Test GA bump-upstream template
+on:
+  push:
+  pull_request:
+
+env:
+  ENVIRONMENT: TEST
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+      - run: yarn install
+      - run: yarn build
+
+      # Simulate Github Actions run on an actual DAppNode package
+      - name: Setup a "template" mock package to test locally
+        run: node dist/dappnodesdk.js init --yes --force --dir template
+
+      - name: Add upstream repo and arg to manifest
+        run: |
+          cat <<EOT > ./template/dappnode_package.json
+          {
+            "name": "dappnodesdk.public.dappnode.eth",
+            "version": "0.1.0",
+            "description": "dappnodesdk.public.dappnode.eth description",
+            "type": "service",
+            "author": "runner",
+            "categories": ["Developer tools"],
+            "links": {
+              "homepage": "https://your-project-homepage-or-docs.io"
+            },
+            "license": "GPL-3.0",
+            "upstreamRepo": "ipfs/go-ipfs",
+            "upstreamArg": "UPSTREAM_VERSION",
+            "upstreamVersion": "v0.4.0"
+          }
+          EOT
+
+      - name: Add upstream arg to compose
+        run: |
+          cat <<EOT > ./template/docker-compose.yml
+          version: "3.5"
+          services:
+            sdk.public.dappnode.eth:
+              build:
+                context: .
+                args:
+                  UPSTREAM_VERSION: v0.4.0
+              image: "sdk.public.dappnode.eth:0.1.0"
+              restart: unless-stopped
+          EOT
+
+      - name: Echo master env file with upstream
+        run: |
+          cat <<EOT >> ./template/build_sdk.env
+          _BUILD_UPSTREAM_REPO=ipfs/go-ipfs
+          _BUILD_UPSTREAM_VERSION=0.1.0
+          EOL
+
+      - name: Init a git repository at the template directory
+        run: |
+          cd template
+          git init
+          git config user.name "DAppNodeBot"
+          git config user.email "dappnodeBot@gmail.com"
+          git add .
+          git commit -m "Initial commit"
+          git remote add origin .
+
+      - name: Bump upstream version
+        run: |
+          cd template
+          node ../dist/dappnodesdk.js github-action bump-upstream
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PINATA_API_KEY: ${{ secrets.PINATA_API_KEY }}
+          PINATA_SECRET_API_KEY: ${{ secrets.PINATA_SECRET_API_KEY }}
